@@ -1,13 +1,21 @@
-// Kiju Web Booth — Core Engine (FSM: IDLE -> COUNTDOWN -> PROCESSING -> REVIEW)
+// Kiju PhotoBooth — Core Engine (100% Preserved WebRTC/Webcam/GIF/Save + 3D Flythrough & 5s->1s Flow)
 const hiddenVideo = document.getElementById('hiddenVideo');
 const previewCanvas = document.getElementById('previewCanvas');
 const pCtx = previewCanvas.getContext('2d', { willReadFrequently: true });
+
+const appShell = document.getElementById('appShell');
+const splashScreen = document.getElementById('splashScreen');
+const stageEl = document.getElementById('stageEl');
+const filterBox = document.getElementById('filterBox');
+const templateBox = document.getElementById('templateBox');
 
 const emptyState = document.getElementById('emptyState');
 const camPill = document.getElementById('camPill');
 const camStatus = document.getElementById('camStatus');
 const sourceBtn = document.getElementById('sourceBtn');
 const countdownOverlay = document.getElementById('countdownOverlay');
+const countdownNum = document.getElementById('countdownNum');
+const countdownSub = document.getElementById('countdownSub');
 const flashOverlay = document.getElementById('flashOverlay');
 const reviewOverlay = document.getElementById('reviewOverlay');
 const stripPreview = document.getElementById('stripPreview');
@@ -18,7 +26,7 @@ const progressLabel = document.getElementById('progressLabel');
 const startBtn = document.getElementById('startBtn');
 
 // State
-let fsmState = 'IDLE'; // IDLE | COUNTDOWN | PROCESSING | REVIEW
+let fsmState = 'IDLE'; // IDLE | SPLASH | COUNTDOWN | PROCESSING | REVIEW
 let sourceMode = 'phone'; // phone | webcam
 let mirror = true;
 let shotCount = 4;
@@ -30,6 +38,16 @@ let cameraReady = false;
 let ws = null;
 let pc = null;
 let localStream = null;
+
+// Omarchy-style Unicode Half-Block lines for PNG Strip Watermark
+const OMARCHY_STRIP_LINES = [
+  '██╗  ██╗ ██╗      ██╗ ██╗   ██╗',
+  '██║ ██╔╝ ██║      ██║ ██║   ██║',
+  '█████╔╝  ██║      ██║ ██║   ██║',
+  '██╔═██╗  ██║ ██   ██║ ██║   ██║',
+  '██║  ██╗ ██║ ╚█████╔╝ ╚██████╔╝',
+  '╚═╝  ╚═╝ ╚═╝  ╚════╝   ╚═════╝ '
+];
 
 // Filters (unified CSS/Canvas ctx.filter syntax)
 const FILTERS = [
@@ -45,10 +63,10 @@ const FILTERS = [
 
 // Built-in Strip Templates (+ custom PNGs loaded from /api/overlays)
 const TEMPLATES = [
-  { id: 'classic-white', name: 'Classic White Strip', bg: '#F8F9FA', ink: '#111827', layout: 'vertical' },
-  { id: 'obsidian-dark', name: 'Obsidian Studio', bg: '#0E1118', ink: '#F3F4F6', layout: 'vertical' },
-  { id: 'warm-film', name: 'Amber Film Strip', bg: '#1A1612', ink: '#F59E0B', layout: 'vertical' },
-  { id: 'grid-cut', name: '2x2 Grid Cut', bg: '#FFFFFF', ink: '#0F172A', layout: 'grid' }
+  { id: 'classic-white', name: 'Classic White Strip', bg: '#F5F3FF', ink: '#140E28', accent: '#6C3CE9', layout: 'vertical' },
+  { id: 'obsidian-violet', name: 'Obsidian Violet', bg: '#0D0A1A', ink: '#F5F3FF', accent: '#9B6BFF', layout: 'vertical' },
+  { id: 'electric-night', name: 'Electric Plum', bg: '#160F2E', ink: '#FFFFFF', accent: '#C4B5FD', layout: 'vertical' },
+  { id: 'grid-cut', name: '2x2 Grid Cut', bg: '#F5F3FF', ink: '#140E28', accent: '#6C3CE9', layout: 'grid' }
 ];
 
 // Offline Web Audio API shutter + beep synthesizer
@@ -69,7 +87,17 @@ function playBeep(freq = 660, dur = 0.09) {
   } catch {}
 }
 
-// Load custom PNG overlays from server
+// Keyboard liquid glow helper
+function flashKeyboardGlow(el) {
+  if (!el) return;
+  el.style.setProperty('--mx', '50%');
+  el.style.setProperty('--my', '50%');
+  el.classList.add('keyboard-glow');
+  clearTimeout(el._glowTimer);
+  el._glowTimer = setTimeout(() => el.classList.remove('keyboard-glow'), 420);
+}
+
+// Load custom PNG overlays from server (plug-and-play strip templates)
 async function loadCustomOverlays() {
   try {
     const res = await fetch('/api/overlays');
@@ -77,7 +105,15 @@ async function loadCustomOverlays() {
     list.forEach(ov => {
       const img = new Image();
       img.src = ov.url;
-      TEMPLATES.push({ id: ov.id, name: ov.name, bg: '#111520', ink: '#F3F5F8', layout: 'vertical', overlayImg: img });
+      TEMPLATES.push({
+        id: ov.id,
+        name: ov.name,
+        bg: '#0D0A1A',
+        ink: '#F5F3FF',
+        accent: '#9B6BFF',
+        layout: 'vertical',
+        overlayImg: img
+      });
     });
     updateSelectorsUI();
   } catch {}
@@ -96,15 +132,29 @@ function updateSelectorsUI() {
   renderThumbSlots();
 }
 
+function cycleFilter(dir) {
+  if (fsmState !== 'IDLE') return;
+  filterIndex = (filterIndex + dir + FILTERS.length) % FILTERS.length;
+  updateSelectorsUI();
+  flashKeyboardGlow(filterBox);
+}
+
+function cycleTemplate(dir) {
+  if (fsmState !== 'IDLE') return;
+  templateIndex = (templateIndex + dir + TEMPLATES.length) % TEMPLATES.length;
+  updateSelectorsUI();
+  flashKeyboardGlow(templateBox);
+}
+
 function renderThumbSlots() {
   progressLabel.textContent = `${capturedCanvases.length} / ${shotCount} Photos`;
   shotThumbs.innerHTML = '';
   for (let i = 0; i < shotCount; i++) {
     const div = document.createElement('div');
-    div.className = 'thumb-slot';
+    div.className = 'thumb-slot' + (capturedCanvases[i] ? ' filled' : '');
     if (capturedCanvases[i]) {
       const img = document.createElement('img');
-      img.src = capturedCanvases[i].toDataURL('image/jpeg', 0.7);
+      img.src = capturedCanvases[i].toDataURL('image/jpeg', 0.72);
       div.appendChild(img);
     } else {
       div.textContent = i + 1;
@@ -160,7 +210,7 @@ function renderLoop() {
   requestAnimationFrame(renderLoop);
 }
 
-// Camera Source 1: Phone USB via WebRTC
+// Camera Source 1: Phone USB via WebRTC (Unchanged working protocol)
 function connectPhoneWS() {
   if (ws) ws.close();
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -229,7 +279,7 @@ async function toggleCameraSource() {
   if (pc) { pc.close(); pc = null; }
 
   sourceMode = sourceMode === 'phone' ? 'webcam' : 'phone';
-  sourceBtn.textContent = sourceMode === 'phone' ? 'Source: Phone USB (C)' : 'Source: PC Webcam (C)';
+  sourceBtn.querySelector('span').textContent = sourceMode === 'phone' ? 'Source: Phone USB (C)' : 'Source: PC Webcam (C)';
   setCameraUI(false, 'Switching...');
 
   if (sourceMode === 'webcam') {
@@ -239,31 +289,71 @@ async function toggleCameraSource() {
   }
 }
 
-// Capture Session Flow
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+function showCountdownTick(text, sub) {
+  countdownSub.textContent = sub;
+  countdownNum.textContent = text;
+  // Retrigger pop animation
+  countdownNum.style.animation = 'none';
+  void countdownNum.offsetWidth;
+  countdownNum.style.animation = 'countPop 0.85s cubic-bezier(0.22, 1, 0.36, 1)';
+  countdownOverlay.classList.add('active');
+}
+
+function triggerStageFlythrough() {
+  stageEl.classList.remove('shot-flythrough');
+  void stageEl.offsetWidth;
+  stageEl.classList.add('shot-flythrough');
+  if (window.KijuFluid) window.KijuFluid.pulse(1.35, true);
+}
+
+// Capture Session Flow:
+// Space -> Omarchy KIJU PHOTOBOOTH Splash -> 3D Page Flythrough -> 5s Live Preview -> Rapid Shutter (1s delay each) -> 3D Review
 async function startSession() {
   if (fsmState === 'REVIEW') { resetSession(); return; }
   if (fsmState !== 'IDLE' || !cameraReady) return;
 
-  fsmState = 'COUNTDOWN';
+  fsmState = 'SPLASH';
   startBtn.disabled = true;
   capturedCanvases = [];
   renderThumbSlots();
 
-  for (let i = 0; i < shotCount; i++) {
-    for (let c = 3; c >= 1; c--) {
-      countdownOverlay.textContent = c;
-      countdownOverlay.classList.add('active');
-      playBeep(520, 0.08);
-      await sleep(850);
-    }
-    countdownOverlay.classList.remove('active');
+  // 1. Fly current booth out & reveal Omarchy-style KIJU PHOTOBOOTH splash
+  if (window.KijuFluid) window.KijuFluid.pulse(1.6, true);
+  appShell.classList.add('fly-out');
+  await sleep(220);
+  splashScreen.classList.add('visible');
+  playBeep(440, 0.12);
+  await sleep(1650);
 
-    // Shutter flash + high beep
-    playBeep(980, 0.12);
+  // 2. 3D Page Flythrough from Splash straight into the live camera preview
+  splashScreen.classList.add('fly-through');
+  if (window.KijuFluid) window.KijuFluid.pulse(1.8, true);
+
+  appShell.classList.remove('fly-out');
+  appShell.classList.add('fly-in-start');
+  void appShell.offsetWidth; // Force reflow
+  appShell.classList.remove('fly-in-start');
+
+  await sleep(620);
+  splashScreen.classList.remove('visible', 'fly-through');
+
+  // 3. 5-Second Live Preview Countdown before shutters begin
+  fsmState = 'COUNTDOWN';
+  for (let sec = 5; sec >= 1; sec--) {
+    showCountdownTick(sec, 'LIVE PREVIEW — GET READY');
+    playBeep(520, 0.08);
+    await sleep(1000);
+  }
+  countdownOverlay.classList.remove('active');
+
+  // 4. Rapid Clicks with 1-Second Delay Between Each Shot + 3D Flythrough Pulse
+  for (let i = 0; i < shotCount; i++) {
+    // Shutter flash + crisp audio + fluid surge
+    playBeep(1020, 0.11);
     flashOverlay.classList.add('flash');
-    setTimeout(() => flashOverlay.classList.remove('flash'), 60);
+    setTimeout(() => flashOverlay.classList.remove('flash'), 75);
 
     // Capture crisp 4:3 frame with exact active filter
     const shot = document.createElement('canvas');
@@ -274,12 +364,17 @@ async function startSession() {
     capturedCanvases.push(shot);
     renderThumbSlots();
 
-    if (i < shotCount - 1) await sleep(650);
+    if (i < shotCount - 1) {
+      triggerStageFlythrough();
+      showCountdownTick(`${i + 1}/${shotCount}`, 'NEXT SHOT IN 1s');
+      await sleep(1000);
+      countdownOverlay.classList.remove('active');
+    }
   }
 
+  // 5. Processing & 3D Fly-In to Review Screen
   fsmState = 'PROCESSING';
-  countdownOverlay.textContent = '...';
-  countdownOverlay.classList.add('active');
+  showCountdownTick('...', 'DEVELOPING STRIP & GIF');
 
   const stripDataUrl = buildStrip(capturedCanvases, TEMPLATES[templateIndex]);
   const gifBlob = await buildGifInWorker(capturedCanvases);
@@ -288,10 +383,11 @@ async function startSession() {
   countdownOverlay.classList.remove('active');
   stripPreview.src = stripDataUrl;
   gifPreview.src = gifDataUrl;
+  if (window.KijuFluid) window.KijuFluid.pulse(1.5, true);
   reviewOverlay.classList.add('active');
   fsmState = 'REVIEW';
   startBtn.disabled = false;
-  startBtn.textContent = 'New Session (Space)';
+  startBtn.querySelector('span').textContent = 'New Session (Space)';
 
   // Silent save to PC disk
   saveStatus.textContent = 'Saving to PC...';
@@ -312,12 +408,13 @@ async function startSession() {
   }
 }
 
+// Strip Compositor with Omarchy-Style KIJU PHOTOBOOTH Text Watermark
 function buildStrip(shots, tpl) {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
   const pad = 36;
   const gap = 24;
-  const footerH = 110;
+  const footerH = 152;
 
   if (tpl.layout === 'grid' && shots.length === 4) {
     const cellW = 540, cellH = 405;
@@ -342,20 +439,29 @@ function buildStrip(shots, tpl) {
     });
   }
 
-  // Brand footer
-  ctx.fillStyle = tpl.ink;
-  ctx.textAlign = 'center';
-  ctx.font = '800 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('KIJU BOOTH', c.width / 2, c.height - 56);
-  ctx.font = '500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.globalAlpha = 0.65;
-  ctx.fillText(new Date().toLocaleDateString(), c.width / 2, c.height - 28);
-  ctx.globalAlpha = 1;
-
-  // Optional custom PNG overlay
+  // Optional custom PNG strip template overlay (dropped into public/overlays/)
   if (tpl.overlayImg && tpl.overlayImg.complete) {
     ctx.drawImage(tpl.overlayImg, 0, 0, c.width, c.height);
   }
+
+  // Omarchy-Style KIJU PHOTOBOOTH Watermark (No Logo Icon — Pure Typography)
+  const footerTop = c.height - footerH + 22;
+  ctx.fillStyle = tpl.ink;
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px "JetBrains Mono", Consolas, monospace';
+  OMARCHY_STRIP_LINES.forEach((line, idx) => {
+    ctx.fillText(line, c.width / 2, footerTop + idx * 12);
+  });
+
+  ctx.fillStyle = tpl.accent || tpl.ink;
+  ctx.font = '700 14px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+  ctx.fillText('P H O T O B O O T H', c.width / 2, footerTop + 92);
+
+  ctx.fillStyle = tpl.ink;
+  ctx.globalAlpha = 0.55;
+  ctx.font = '500 12px "JetBrains Mono", Consolas, monospace';
+  ctx.fillText(new Date().toLocaleDateString(), c.width / 2, footerTop + 114);
+  ctx.globalAlpha = 1;
 
   return c.toDataURL('image/png');
 }
@@ -394,11 +500,12 @@ function blobToDataUrl(blob) {
 }
 
 function resetSession() {
-  if (fsmState === 'COUNTDOWN' || fsmState === 'PROCESSING') return;
+  if (fsmState === 'SPLASH' || fsmState === 'COUNTDOWN' || fsmState === 'PROCESSING') return;
   fsmState = 'IDLE';
   capturedCanvases = [];
   reviewOverlay.classList.remove('active');
-  startBtn.textContent = 'Start Photo Session (Space)';
+  startBtn.querySelector('span').textContent = 'Start Photo Session (Space)';
+  if (window.KijuFluid) window.KijuFluid.pulse(1.0, false);
   renderThumbSlots();
 }
 
@@ -421,10 +528,10 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '3') setShotCount(3);
   else if (e.key === '4') setShotCount(4);
   else if (e.key === '5') setShotCount(5);
-  else if (e.code === 'ArrowRight') { filterIndex = (filterIndex + 1) % FILTERS.length; updateSelectorsUI(); }
-  else if (e.code === 'ArrowLeft') { filterIndex = (filterIndex - 1 + FILTERS.length) % FILTERS.length; updateSelectorsUI(); }
-  else if (e.code === 'ArrowDown') { templateIndex = (templateIndex + 1) % TEMPLATES.length; updateSelectorsUI(); }
-  else if (e.code === 'ArrowUp') { templateIndex = (templateIndex - 1 + TEMPLATES.length) % TEMPLATES.length; updateSelectorsUI(); }
+  else if (e.code === 'ArrowRight') cycleFilter(1);
+  else if (e.code === 'ArrowLeft') cycleFilter(-1);
+  else if (e.code === 'ArrowDown') cycleTemplate(1);
+  else if (e.code === 'ArrowUp') cycleTemplate(-1);
   else if (e.key === 'm' || e.key === 'M') { mirror = !mirror; }
   else if (e.key === 'c' || e.key === 'C') { toggleCameraSource(); }
 });
