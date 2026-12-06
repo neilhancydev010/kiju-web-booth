@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Kiju Camera Bridge</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #050608;
+    color: #E5E7EB;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    padding: 14px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #1A1E29;
+  }
+  .brand { font-size: 14px; font-weight: 700; letter-spacing: 0.12em; }
+  .pill {
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #1A1E29;
+    color: #9CA3AF;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pill.live { background: rgba(16, 185, 129, 0.15); color: #34D399; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  main {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+  }
+  video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .dim-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #6B7280;
+    font-size: 13px;
+  }
+  .dim-overlay.active { display: flex; }
+  footer {
+    padding: 14px 18px;
+    display: flex;
+    gap: 10px;
+    background: #0B0D12;
+    border-top: 1px solid #1A1E29;
+  }
+  button {
+    flex: 1;
+    padding: 13px 10px;
+    border-radius: 8px;
+    border: 1px solid #262C3D;
+    background: #141824;
+    color: #F3F4F6;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:active { background: #1F2638; }
+  button.primary { background: #F59E0B; color: #0B0D12; border-color: #F59E0B; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">KIJU CAMERA</div>
+    <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">Connecting...</span></div>
+  </header>
+
+  <main>
+    <video id="localVideo" autoplay playsinline muted></video>
+    <div id="dimOverlay" class="dim-overlay" onclick="toggleDim()">
+      <strong>OLED Power-Save Active</strong>
+      <span>Camera is streaming to PC. Tap to wake preview.</span>
+    </div>
+  </main>
+
+  <footer>
+    <button onclick="flipCamera()">Flip Lens</button>
+    <button onclick="toggleDim()">Dim Screen</button>
+    <button class="primary" onclick="reconnect()">Reconnect</button>
+  </footer>
+
+<script>
+  const video = document.getElementById('localVideo');
+  const statusPill = document.getElementById('statusPill');
+  const statusText = document.getElementById('statusText');
+  const dimOverlay = document.getElementById('dimOverlay');
+
+  let ws = null;
+  let pc = null;
+  let stream = null;
+  let facingMode = 'environment'; // Rear S23 Ultra sensor by default
+  let wakeLock = null;
+
+  function setStatus(text, isLive = false) {
+    statusText.textContent = text;
+    statusPill.classList.toggle('live', isLive);
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch (e) { /* Ignore if unsupported */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+
+  async function startCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30 }
+        },
+        audio: false
+      });
+      video.srcObject = stream;
+      await requestWakeLock();
+      if (pc) {
+        const videoTrack = stream.getVideoTracks()[0];
+        const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+        if (sender) sender.replaceTrack(videoTrack);
+      }
+    } catch (err) {
+      setStatus('Camera Error: ' + err.name, false);
+      alert('Camera access failed: ' + err.message + '\nMake sure you opened http://localhost:3000/camera via adb reverse.');
+    }
+  }
+
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+    ws.onopen = () => {
+      setStatus('Waiting for Booth', false);
+      ws.send(JSON.stringify({ type: 'register', role: 'camera' }));
+    };
+
+    ws.onmessage = async (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'booth-ready' || msg.type === 'request-offer') {
+        await createAndSendOffer();
+      } else if (msg.type === 'answer' && pc) {
+        await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        setStatus('Streaming Live', true);
+      } else if (msg.type === 'ice' && pc && msg.candidate) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+      }
+    };
+
+    ws.onclose = () => {
+      setStatus('Reconnecting...', false);
+      setTimeout(connectWS, 2000);
+    };
+  }
+
+  async function createAndSendOffer() {
+    if (!stream) await startCamera();
+    if (pc) pc.close();
+
+    pc = new RTCPeerConnection({ iceServers: [] }); // Local USB link needs no STUN
+    stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'ice', candidate: e.candidate }));
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') setStatus('Streaming Live', true);
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+        setStatus('Link Dropped', false);
+      }
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    ws.send(JSON.stringify({ type: 'offer', sdp: offer }));
+  }
+
+  async function flipCamera() {
+    facingMode = facingMode === 'environment' ? 'user' : 'environment';
+    await startCamera();
+  }
+
+  function toggleDim() {
+    dimOverlay.classList.toggle('active');
+  }
+
+  async function reconnect() {
+    if (ws) ws.close();
+    await startCamera();
+    connectWS();
+  }
+
+  (async () => {
+    await startCamera();
+    connectWS();
+  })();
+</script>
+</body>
+</html>

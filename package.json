@@ -1,0 +1,13 @@
+{
+  "name": "kiju-web-booth",
+  "version": "1.0.0",
+  "description": "Offline-ready dual-route web photo booth with USB phone WebRTC bridge, keyboard kiosk controls, strip templates, and animated GIF export.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "ws": "^8.17.1"
+  }
+}

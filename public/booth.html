@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kiju Booth</title>
+<link rel="stylesheet" href="/booth.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>KIJU BOOTH</h1>
+      <p>THE MOMENT, BEAUTIFULLY KEPT</p>
+    </div>
+    <div class="status-group">
+      <button id="sourceBtn" class="btn-ghost" onclick="toggleCameraSource()">Source: Phone USB (C)</button>
+      <div id="camPill" class="pill"><span class="dot"></span><span id="camStatus">Camera Offline</span></div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <div>
+        <div class="side-title">Ready when you are.</div>
+        <div class="side-sub">Stand in front of the lens. Use the keyboard to pick your shots, filter, and strip style.</div>
+
+        <div class="control-group">
+          <div class="control-label"><span>Photo Count</span><span class="kbd">3 / 4 / 5</span></div>
+          <div class="seg-row">
+            <button class="seg-btn" data-shots="3" onclick="setShotCount(3)">3</button>
+            <button class="seg-btn active" data-shots="4" onclick="setShotCount(4)">4</button>
+            <button class="seg-btn" data-shots="5" onclick="setShotCount(5)">5</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>Live Filter</span><span class="kbd">← / →</span></div>
+          <div class="selector-box">
+            <span id="filterName">Normal</span>
+            <span id="filterIdx" style="color:var(--muted);font-size:12px;">1 / 8</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>Strip Template</span><span class="kbd">↑ / ↓</span></div>
+          <div class="selector-box">
+            <span id="templateName">Classic Strip</span>
+            <span id="templateIdx" style="color:var(--muted);font-size:12px;">1 / 4</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="control-label"><span id="progressLabel">0 / 4 Photos</span><span class="kbd">M Mirror</span></div>
+        <div id="shotThumbs" class="shot-thumbs"></div>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <video id="hiddenVideo" autoplay playsinline muted style="display:none;"></video>
+      <canvas id="previewCanvas" width="1280" height="720"></canvas>
+
+      <div id="emptyState" class="empty-state">
+        <h2>CONNECT YOUR CAMERA</h2>
+        <p>Open <strong>http://localhost:3000/camera</strong> on your USB-connected phone, or press <strong>C</strong> to test with your laptop webcam right now.</p>
+      </div>
+
+      <div id="countdownOverlay" class="countdown-overlay">3</div>
+      <div id="flashOverlay" class="flash-overlay"></div>
+
+      <div id="reviewOverlay" class="review-overlay">
+        <div class="review-card">
+          <img id="stripPreview" alt="Photo Strip">
+          <span id="saveStatus">Saved to ./output/</span>
+        </div>
+        <div class="review-card">
+          <img id="gifPreview" alt="Animated GIF">
+          <span>Animated GIF</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bottombar">
+    <div class="hints">
+      <span><span class="kbd">Space</span> Start / Shoot</span>
+      <span><span class="kbd">← →</span> Filter</span>
+      <span><span class="kbd">↑ ↓</span> Template</span>
+      <span><span class="kbd">3 4 5</span> Shots</span>
+      <span><span class="kbd">R</span> Reset</span>
+    </div>
+    <div class="actions">
+      <button id="resetBtn" class="btn-ghost" onclick="resetSession()">Reset (R)</button>
+      <button id="startBtn" class="btn-primary" onclick="startSession()">Start Photo Session (Space)</button>
+    </div>
+  </footer>
+</div>
+
+<script src="/booth.js"></script>
+</body>
+</html>
