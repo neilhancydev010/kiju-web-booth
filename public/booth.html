@@ -82,11 +82,32 @@
           <p>Open <strong>http://localhost:3000/camera</strong> on your USB-connected phone, or press <strong>C</strong> to test with your laptop webcam right now.</p>
         </div>
 
-        <!-- 1.5s Animated Preview of Just-Clicked Photo -->
-        <div id="shotPreviewOverlay" class="shot-preview-overlay">
-          <div class="shot-preview-card">
-            <img id="shotPreviewImg" alt="Captured Shot">
-            <div id="shotPreviewBadge" class="shot-preview-badge">SHOT 1 / 4</div>
+        <!-- Cinematic Per-Shot Decision Screen (Manual: waits for Retake or Keep & Continue) -->
+        <div id="shotDecisionOverlay" class="decision-overlay">
+          <div class="cinema-bar cinema-bar-top"></div>
+          <div class="cinema-bar cinema-bar-bottom"></div>
+
+          <div class="decision-content">
+            <div class="decision-meta">
+              <span id="decisionTag" class="decision-tag">SHOT 1 OF 4</span>
+              <span class="decision-prompt">KEEP THIS FRAME OR RETAKE?</span>
+            </div>
+
+            <div class="decision-frame">
+              <div class="decision-glow"></div>
+              <img id="decisionImg" alt="Captured Shot">
+            </div>
+
+            <div class="decision-actions">
+              <button id="retakeShotBtn" class="btn-decision btn-retake liquid-target" onclick="resolveShotDecision('retake')">
+                <span>Retake Shot</span>
+                <span class="kbd">R / Backspace</span>
+              </button>
+              <button id="keepShotBtn" class="btn-decision btn-keep liquid-target" onclick="resolveShotDecision('keep')">
+                <span id="keepShotLabel">Keep &amp; Continue</span>
+                <span class="kbd">Space / Enter</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -112,11 +133,11 @@
 
     <footer class="bottombar glass-panel">
       <div class="hints">
-        <span><span class="kbd">Space</span> Fly-In &amp; Shoot</span>
+        <span><span class="kbd">Space</span> Fly-In &amp; Keep</span>
+        <span><span class="kbd">R</span> Retake / Reset</span>
         <span><span class="kbd">&larr; &rarr;</span> Filter</span>
         <span><span class="kbd">&uarr; &darr;</span> Template</span>
         <span><span class="kbd">3 4 5</span> Shots</span>
-        <span><span class="kbd">R</span> Reset</span>
       </div>
       <div class="actions">
         <button id="resetBtn" class="btn-ghost liquid-target" onclick="resetSession()"><span>Reset (R)</span></button>

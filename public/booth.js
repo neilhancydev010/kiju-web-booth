@@ -1,4 +1,4 @@
-// Kiju PhotoBooth — Core Engine v2 (18 Filters, 8 Strip Templates, 5s Preview -> 3s Gap with 1.5s Animated Photo Preview)
+// Kiju PhotoBooth — Core Engine v2.1 (Cinematic Manual Per-Shot Retake/Continue + 18 Filters + 8 Strip Templates)
 const hiddenVideo = document.getElementById('hiddenVideo');
 const previewCanvas = document.getElementById('previewCanvas');
 const pCtx = previewCanvas.getContext('2d', { willReadFrequently: true });
@@ -13,9 +13,12 @@ const emptyState = document.getElementById('emptyState');
 const camPill = document.getElementById('camPill');
 const camStatus = document.getElementById('camStatus');
 const sourceBtn = document.getElementById('sourceBtn');
-const shotPreviewOverlay = document.getElementById('shotPreviewOverlay');
-const shotPreviewImg = document.getElementById('shotPreviewImg');
-const shotPreviewBadge = document.getElementById('shotPreviewBadge');
+
+const shotDecisionOverlay = document.getElementById('shotDecisionOverlay');
+const decisionImg = document.getElementById('decisionImg');
+const decisionTag = document.getElementById('decisionTag');
+const keepShotLabel = document.getElementById('keepShotLabel');
+
 const countdownOverlay = document.getElementById('countdownOverlay');
 const countdownNum = document.getElementById('countdownNum');
 const countdownSub = document.getElementById('countdownSub');
@@ -28,7 +31,7 @@ const shotThumbs = document.getElementById('shotThumbs');
 const progressLabel = document.getElementById('progressLabel');
 const startBtn = document.getElementById('startBtn');
 
-let fsmState = 'IDLE'; // IDLE | SPLASH | COUNTDOWN | PROCESSING | REVIEW
+let fsmState = 'IDLE'; // IDLE | SPLASH | COUNTDOWN | SHOT_DECISION | PROCESSING | REVIEW
 let sourceMode = 'phone';
 let mirror = true;
 let shotCount = 4;
@@ -36,6 +39,7 @@ let filterIndex = 0;
 let templateIndex = 0;
 let capturedCanvases = [];
 let cameraReady = false;
+let pendingDecisionResolver = null;
 
 let ws = null;
 let pc = null;
@@ -302,20 +306,55 @@ function triggerStageFlythrough() {
   if (window.KijuFluid) window.KijuFluid.pulse(1.35, true);
 }
 
-// Show just-clicked photo with animated scale-in + fade-out for exactly 1.5 seconds
-async function showJustClickedPreview(dataUrl, shotNum, total) {
-  shotPreviewImg.src = dataUrl;
-  shotPreviewBadge.textContent = `SHOT ${shotNum} / ${total}`;
-  shotPreviewOverlay.classList.remove('show');
-  void shotPreviewOverlay.offsetWidth;
-  shotPreviewOverlay.classList.add('show');
-  await sleep(1500);
-  shotPreviewOverlay.classList.remove('show');
+// Cinematic Per-Shot Decision (Manual: waits indefinitely for 'keep' or 'retake')
+function waitForShotDecision(dataUrl, shotNum, total) {
+  return new Promise((resolve) => {
+    fsmState = 'SHOT_DECISION';
+    decisionImg.src = dataUrl;
+    decisionTag.textContent = `SHOT ${shotNum} OF ${total}`;
+    keepShotLabel.textContent = shotNum === total ? 'Keep & Finish Strip' : 'Keep & Continue';
+
+    shotDecisionOverlay.classList.remove('exit-keep', 'exit-retake');
+    void shotDecisionOverlay.offsetWidth;
+    shotDecisionOverlay.classList.add('active');
+    pendingDecisionResolver = resolve;
+  });
+}
+
+async function resolveShotDecision(action) {
+  if (fsmState !== 'SHOT_DECISION' || !pendingDecisionResolver) return;
+  const resolve = pendingDecisionResolver;
+  pendingDecisionResolver = null;
+
+  if (action === 'keep') {
+    playBeep(780, 0.08);
+    shotDecisionOverlay.classList.add('exit-keep');
+    if (window.KijuFluid) window.KijuFluid.pulse(1.3, true);
+  } else if (action === 'retake') {
+    playBeep(360, 0.1);
+    shotDecisionOverlay.classList.add('exit-retake');
+    if (window.KijuFluid) window.KijuFluid.pulse(0.9, false);
+  }
+
+  await sleep(360);
+  shotDecisionOverlay.classList.remove('active', 'exit-keep', 'exit-retake');
+  resolve(action);
+}
+
+async function runCountdown(seconds, label) {
+  fsmState = 'COUNTDOWN';
+  for (let sec = seconds; sec >= 1; sec--) {
+    showCountdownTick(sec, label);
+    playBeep(520, 0.08);
+    await sleep(1000);
+  }
+  countdownOverlay.classList.remove('active');
 }
 
 // Capture Flow:
-// Space -> Aesthetic KIJU Splash -> 3D Flythrough -> 5s Live Preview ->
-// Shutter Click -> 3.0s Exact Gap (1.5s Animated Photo Preview + 1.5s Pose Ready) -> Next Click -> 3D Review
+// Space -> Aesthetic Splash -> 3D Flythrough -> 5s Live Preview ->
+// Shutter Click -> Cinematic Decision Screen (Waits for Keep or Retake) ->
+// If Retake: 3s Countdown & Reshoot same slot | If Keep: 3s Countdown for Next Shot -> 3D Review
 async function startSession() {
   if (fsmState === 'REVIEW') { resetSession(); return; }
   if (fsmState !== 'IDLE' || !cameraReady) return;
@@ -345,17 +384,13 @@ async function startSession() {
   await sleep(620);
   splashScreen.classList.remove('visible', 'fly-through');
 
-  // 3. 5-Second Live Preview Countdown
-  fsmState = 'COUNTDOWN';
-  for (let sec = 5; sec >= 1; sec--) {
-    showCountdownTick(sec, 'LIVE PREVIEW — STRIKE A POSE');
-    playBeep(520, 0.08);
-    await sleep(1000);
-  }
-  countdownOverlay.classList.remove('active');
+  // 3. Initial 5-Second Live Preview Countdown
+  await runCountdown(5, 'LIVE PREVIEW — STRIKE A POSE');
 
-  // 4. Shutter Sequence: Exact 3.0s Gap Between Clicks (1.5s Animated Photo Preview + 1.5s Next Pose)
-  for (let i = 0; i < shotCount; i++) {
+  // 4. Per-Shot Capture Loop with Manual Cinematic Retake / Keep Decision
+  let i = 0;
+  while (i < shotCount) {
+    // Shutter Flash + Capture
     playBeep(1020, 0.11);
     flashOverlay.classList.add('flash');
     setTimeout(() => flashOverlay.classList.remove('flash'), 75);
@@ -365,25 +400,35 @@ async function startSession() {
     shot.height = 720;
     const sCtx = shot.getContext('2d');
     drawCroppedVideo(sCtx, hiddenVideo, shot.width, shot.height, mirror, FILTERS[filterIndex].css);
-    capturedCanvases.push(shot);
-    renderThumbSlots();
 
-    const previewUrl = shot.toDataURL('image/jpeg', 0.85);
+    const previewUrl = shot.toDataURL('image/jpeg', 0.88);
     if (window.KijuFluid) window.KijuFluid.pulse(1.35, true);
 
-    if (i < shotCount - 1) {
-      // First 1.5s: animated fading preview of just-clicked photo
-      await showJustClickedPreview(previewUrl, i + 1, shotCount);
+    // Pause on Cinematic Decision Screen until user explicitly clicks/presses Keep or Retake
+    const decision = await waitForShotDecision(previewUrl, i + 1, shotCount);
 
-      // Remaining 1.5s: 3D flythrough pulse + pose cue -> total gap = exactly 3.0s
+    if (decision === 'cancel') {
+      fsmState = 'IDLE';
+      capturedCanvases = [];
+      startBtn.disabled = false;
+      renderThumbSlots();
+      return;
+    }
+
+    if (decision === 'retake') {
       triggerStageFlythrough();
-      showCountdownTick('1', `GET READY — SHOT ${i + 2} OF ${shotCount}`);
-      playBeep(620, 0.07);
-      await sleep(1500);
-      countdownOverlay.classList.remove('active');
-    } else {
-      // Final shot also gets its 1.5s animated preview before developing
-      await showJustClickedPreview(previewUrl, i + 1, shotCount);
+      await runCountdown(3, `RETAKE — SHOT ${i + 1} OF ${shotCount}`);
+      continue; // Reshoot exact same slot
+    }
+
+    // Decision === 'keep'
+    capturedCanvases.push(shot);
+    renderThumbSlots();
+    i++;
+
+    if (i < shotCount) {
+      triggerStageFlythrough();
+      await runCountdown(3, `GET READY — SHOT ${i + 1} OF ${shotCount}`);
     }
   }
 
@@ -422,7 +467,7 @@ async function startSession() {
   }
 }
 
-// Strip Compositor (Supports Vertical, 2x2 Grid, 35mm Film Roll Sprockets & Custom PNG Overlays)
+// Strip Compositor
 function buildStrip(shots, tpl) {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
@@ -448,7 +493,6 @@ function buildStrip(shots, tpl) {
     ctx.fillStyle = tpl.bg;
     ctx.fillRect(0, 0, c.width, c.height);
 
-    // 35mm Film Roll sprocket holes
     if (tpl.layout === 'film') {
       ctx.fillStyle = '#F5F3FF';
       ctx.globalAlpha = 0.22;
@@ -468,7 +512,6 @@ function buildStrip(shots, tpl) {
     ctx.drawImage(tpl.overlayImg, 0, 0, c.width, c.height);
   }
 
-  // Clean Editorial KIJU PHOTOBOOTH Watermark
   const footerCenterY = c.height - footerH / 2;
   ctx.textAlign = 'center';
   ctx.fillStyle = tpl.ink;
@@ -519,6 +562,10 @@ function blobToDataUrl(blob) {
 }
 
 function resetSession() {
+  if (fsmState === 'SHOT_DECISION') {
+    resolveShotDecision('cancel');
+    return;
+  }
   if (fsmState === 'SPLASH' || fsmState === 'COUNTDOWN' || fsmState === 'PROCESSING') return;
   fsmState = 'IDLE';
   capturedCanvases = [];
@@ -529,7 +576,22 @@ function resetSession() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Backspace'].includes(e.code)) {
+    e.preventDefault();
+  }
+
+  // Manual Cinematic Shot Decision controls
+  if (fsmState === 'SHOT_DECISION') {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      resolveShotDecision('keep');
+    } else if (e.code === 'Backspace' || e.key === 'r' || e.key === 'R') {
+      resolveShotDecision('retake');
+    } else if (e.code === 'Escape') {
+      resolveShotDecision('cancel');
+    }
+    return;
+  }
+
   if (e.code === 'Space') { startSession(); return; }
   if (e.key === 'r' || e.key === 'R' || e.code === 'Escape') { resetSession(); return; }
   if (fsmState !== 'IDLE') return;

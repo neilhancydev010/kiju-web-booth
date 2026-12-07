@@ -1,4 +1,4 @@
-/* Kiju PhotoBooth — Aesthetic Fluid Glassmorphism & 3D Flythroughs (100% Offline) */
+/* Kiju PhotoBooth — Aesthetic Fluid Glassmorphism, 3D Flythroughs & Cinematic Shot Decision (100% Offline) */
 :root {
   --void: #0B0816;
   --glass: rgba(19, 14, 38, 0.46);
@@ -110,7 +110,7 @@ html, body {
 .liquid-target.keyboard-glow::before { opacity: 1; }
 .liquid-target > * { position: relative; z-index: 1; }
 
-/* Top Bar — Pure Editorial Typography Wordmark */
+/* Top Bar */
 .topbar {
   display: flex;
   align-items: center;
@@ -119,11 +119,7 @@ html, body {
   border-radius: var(--radius-lg);
 }
 
-.wordmark-wrap {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
+.wordmark-wrap { display: flex; align-items: center; gap: 16px; }
 
 .brand-kiju {
   font-size: 30px;
@@ -143,19 +139,8 @@ html, body {
   padding-left: 14px;
 }
 
-.wordmark-sub .title {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.32em;
-  color: var(--lavender-white);
-}
-
-.wordmark-sub .tag {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: var(--muted);
-}
+.wordmark-sub .title { font-size: 12px; font-weight: 800; letter-spacing: 0.32em; color: var(--lavender-white); }
+.wordmark-sub .tag { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.14em; color: var(--muted); }
 
 .status-group { display: flex; align-items: center; gap: 12px; }
 
@@ -178,13 +163,7 @@ html, body {
   box-shadow: 0 0 20px rgba(52, 211, 153, 0.15);
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 10px currentColor;
-}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
 
 .btn-ghost {
   padding: 9px 16px;
@@ -370,58 +349,177 @@ html, body {
 .empty-state h2 { font-size: 20px; font-weight: 800; letter-spacing: 0.12em; color: var(--lavender-white); }
 .empty-state p { font-size: 14px; color: var(--muted); max-width: 460px; line-height: 1.6; }
 
-/* 1.5s Just-Clicked Photo Preview (Smooth Scale-In + Hold + Fade-Out) */
-.shot-preview-overlay {
+/* ==========================================================================
+   CINEMATIC PER-SHOT DECISION SCREEN (Manual Retake / Keep & Continue)
+   ========================================================================== */
+.decision-overlay {
   position: absolute;
   inset: 0;
-  z-index: 7;
-  display: none;
+  z-index: 9;
+  display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(11, 8, 22, 0.45);
-  backdrop-filter: blur(10px);
+  background: radial-gradient(circle at center, rgba(35, 20, 78, 0.68) 0%, rgba(7, 4, 15, 0.94) 78%);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  opacity: 0;
+  pointer-events: none;
+  perspective: 1400px;
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.decision-overlay.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cinema-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 32px;
+  background: #04020A;
+  z-index: 2;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cinema-bar-top { top: 0; transform: translateY(-100%); }
+.cinema-bar-bottom { bottom: 0; transform: translateY(100%); }
+
+.decision-overlay.active .cinema-bar-top,
+.decision-overlay.active .cinema-bar-bottom {
+  transform: translateY(0);
+}
+
+.decision-content {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 24px;
+  transform: translateZ(-180px) scale(0.88) rotateX(6deg);
+  opacity: 0;
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, filter 0.45s ease;
+}
+
+.decision-overlay.active .decision-content {
+  transform: translateZ(0) scale(1) rotateX(0deg);
+  opacity: 1;
+}
+
+.decision-overlay.exit-keep .decision-content {
+  transform: translateZ(260px) scale(1.12);
+  opacity: 0;
+  filter: blur(10px);
+}
+
+.decision-overlay.exit-retake .decision-content {
+  transform: translateX(-140px) rotateY(-14deg) scale(0.88);
+  opacity: 0;
+  filter: blur(8px);
+}
+
+.decision-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.decision-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(108, 60, 233, 0.28);
+  border: 1px solid rgba(196, 181, 253, 0.42);
+  color: var(--lavender-white);
+}
+
+.decision-prompt {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: var(--muted);
+}
+
+.decision-frame {
+  position: relative;
+  padding: 10px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(108, 60, 233, 0.18));
+  border: 1px solid rgba(196, 181, 253, 0.32);
+  box-shadow:
+    0 34px 80px rgba(0, 0, 0, 0.72),
+    0 0 60px rgba(108, 60, 233, 0.32);
+}
+
+.decision-glow {
+  position: absolute;
+  inset: -24px;
+  border-radius: 28px;
+  background: radial-gradient(circle, rgba(155, 107, 255, 0.24) 0%, transparent 70%);
+  z-index: -1;
   pointer-events: none;
 }
 
-.shot-preview-overlay.show {
-  display: flex;
-  animation: shotPreviewLife 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.shot-preview-card {
-  position: relative;
-  padding: 12px 12px 42px;
-  border-radius: 16px;
-  background: rgba(245, 243, 255, 0.94);
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.65), 0 0 40px rgba(108, 60, 233, 0.45);
-  transform-origin: center center;
-}
-
-.shot-preview-card img {
+.decision-frame img {
   display: block;
-  max-width: 58vw;
-  max-height: 56vh;
-  border-radius: 8px;
+  max-width: 54vw;
+  max-height: 48vh;
+  border-radius: 11px;
+  object-fit: cover;
 }
 
-.shot-preview-badge {
-  position: absolute;
-  bottom: 12px;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 12px;
+.decision-actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.btn-decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 26px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.2em;
-  color: #1B1235;
+  letter-spacing: 0.02em;
+  cursor: pointer;
 }
 
-@keyframes shotPreviewLife {
-  0% { opacity: 0; transform: scale(0.84) rotate(-2deg) translateY(20px); }
-  16% { opacity: 1; transform: scale(1.02) rotate(0.5deg) translateY(0); }
-  74% { opacity: 1; transform: scale(1) rotate(0deg) translateY(0); }
-  100% { opacity: 0; transform: scale(1.08) translateY(-18px); filter: blur(6px); }
+.btn-retake {
+  background: rgba(25, 18, 52, 0.65);
+  border: 1px solid rgba(196, 181, 253, 0.28);
+  color: var(--lavender-white);
+}
+
+.btn-retake:hover {
+  border-color: rgba(251, 191, 36, 0.65);
+  box-shadow: 0 10px 28px rgba(251, 191, 36, 0.18);
+  transform: translateY(-2px);
+}
+
+.btn-keep {
+  background: linear-gradient(135deg, var(--violet) 0%, #834DFF 100%);
+  border: 1px solid rgba(196, 181, 253, 0.52);
+  color: #FFFFFF;
+  box-shadow: 0 12px 32px rgba(108, 60, 233, 0.58);
+}
+
+.btn-keep:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 40px rgba(108, 60, 233, 0.78);
+}
+
+.btn-keep .kbd {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #FFFFFF;
 }
 
 /* Countdown HUD */
@@ -475,7 +573,7 @@ html, body {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.26s ease-out;
-  z-index: 8;
+  z-index: 12;
 }
 
 .flash-overlay.flash { opacity: 0.96; transition: none; }
@@ -542,7 +640,7 @@ html, body {
 .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 14px 38px rgba(108, 60, 233, 0.72); }
 .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 
-/* Aesthetic Luminous Splash Screen (Replaces ASCII Splash) */
+/* Aesthetic Luminous Splash Screen */
 .splash-3d {
   position: fixed;
   inset: 0;
@@ -574,11 +672,7 @@ html, body {
   pointer-events: none;
 }
 
-.splash-wordmark {
-  position: relative;
-  text-align: center;
-  z-index: 2;
-}
+.splash-wordmark { position: relative; text-align: center; z-index: 2; }
 
 .splash-kiju {
   font-size: clamp(72px, 11vw, 136px);
