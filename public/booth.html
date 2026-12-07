@@ -10,27 +10,20 @@
 <canvas id="fluidCanvas"></canvas>
 
 <div class="world-3d">
-  <!-- Omarchy-Style KIJU PHOTOBOOTH Interstitial Splash (triggers on Space before 3D flythrough) -->
+  <!-- Aesthetic Luminous Splash Screen (triggers on Space before 3D flythrough) -->
   <div id="splashScreen" class="splash-3d">
-    <pre class="omarchy-hero">██╗  ██╗ ██╗      ██╗ ██╗   ██╗
-██║ ██╔╝ ██║      ██║ ██║   ██║
-█████╔╝  ██║      ██║ ██║   ██║
-██╔═██╗  ██║ ██   ██║ ██║   ██║
-██║  ██╗ ██║ ╚█████╔╝ ╚██████╔╝
-╚═╝  ╚═╝ ╚═╝  ╚════╝   ╚═════╝ </pre>
-    <div class="omarchy-hero-sub">PHOTOBOOTH</div>
-    <div class="omarchy-hint">GET READY — ENTERING VIEWFINDER...</div>
+    <div class="splash-ring"></div>
+    <div class="splash-wordmark">
+      <div class="splash-kiju">KIJU</div>
+      <div class="splash-sub">P H O T O B O O T H</div>
+    </div>
+    <div class="splash-pill">THE MOMENT, BEAUTIFULLY KEPT</div>
   </div>
 
   <div id="appShell" class="app">
     <header class="topbar glass-panel">
       <div class="wordmark-wrap">
-        <pre class="omarchy-mini">██╗  ██╗ ██╗      ██╗ ██╗   ██╗
-██║ ██╔╝ ██║      ██║ ██║   ██║
-█████╔╝  ██║      ██║ ██║   ██║
-██╔═██╗  ██║ ██   ██║ ██║   ██║
-██║  ██╗ ██║ ╚█████╔╝ ╚██████╔╝
-╚═╝  ╚═╝ ╚═╝  ╚════╝   ╚═════╝ </pre>
+        <span class="brand-kiju">KIJU</span>
         <div class="wordmark-sub">
           <span class="title">PHOTOBOOTH</span>
           <span class="tag">THE MOMENT, BEAUTIFULLY KEPT</span>
@@ -61,7 +54,7 @@
             <div class="control-label"><span>Live Filter</span><span class="kbd">&larr; / &rarr;</span></div>
             <div id="filterBox" class="selector-box liquid-target" onclick="cycleFilter(1)">
               <span id="filterName">Normal</span>
-              <span id="filterIdx" style="color:var(--lavender);font-size:12px;font-family:var(--font-mono);">1 / 8</span>
+              <span id="filterIdx" style="color:var(--lavender);font-size:12px;font-family:var(--font-mono);">1 / 18</span>
             </div>
           </div>
 
@@ -69,7 +62,7 @@
             <div class="control-label"><span>Strip Template</span><span class="kbd">&uarr; / &darr;</span></div>
             <div id="templateBox" class="selector-box liquid-target" onclick="cycleTemplate(1)">
               <span id="templateName">Classic White Strip</span>
-              <span id="templateIdx" style="color:var(--lavender);font-size:12px;font-family:var(--font-mono);">1 / 4</span>
+              <span id="templateIdx" style="color:var(--lavender);font-size:12px;font-family:var(--font-mono);">1 / 8</span>
             </div>
           </div>
         </div>
@@ -87,6 +80,14 @@
         <div id="emptyState" class="empty-state">
           <h2>CONNECT YOUR CAMERA</h2>
           <p>Open <strong>http://localhost:3000/camera</strong> on your USB-connected phone, or press <strong>C</strong> to test with your laptop webcam right now.</p>
+        </div>
+
+        <!-- 1.5s Animated Preview of Just-Clicked Photo -->
+        <div id="shotPreviewOverlay" class="shot-preview-overlay">
+          <div class="shot-preview-card">
+            <img id="shotPreviewImg" alt="Captured Shot">
+            <div id="shotPreviewBadge" class="shot-preview-badge">SHOT 1 / 4</div>
+          </div>
         </div>
 
         <div id="countdownOverlay" class="countdown-overlay">

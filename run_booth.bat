@@ -1,49 +1,47 @@
 @echo off
+title Kiju PhotoBooth Server
 cd /d "%~dp0"
-title KIJU WEB BOOTH - Launcher
-echo ============================================
-echo   KIJU WEB BOOTH - Offline USB Edition
-echo ============================================
+
+echo ==========================================
+echo        KIJU PHOTOBOOTH LAUNCHER
+echo ==========================================
 echo.
 
-where node >nul 2>nul
-if errorlevel 1 (
-    echo [ERROR] Node.js is not installed. Please install Node.js LTS from nodejs.org
-    pause
-    exit /b 1
-)
-
-if not exist node_modules (
-    echo [SETUP] Installing dependencies - one-time...
+if not exist "node_modules" (
+    echo [1/3] Installing dependencies...
     call npm install
     if errorlevel 1 (
-        echo [ERROR] npm install failed. Connect to internet once to install express and ws.
+        echo ERROR: npm install failed. Check Node.js installation.
         pause
         exit /b 1
     )
 )
 
+echo [2/3] Checking Android USB tunnel (ADB)...
+set "ADB_BIN="
 where adb >nul 2>nul
-if errorlevel 1 goto no_adb
+if %errorlevel%==0 set "ADB_BIN=adb"
+if not defined ADB_BIN if exist "%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" set "ADB_BIN=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
+if not defined ADB_BIN if exist "%~dp0adb\adb.exe" set "ADB_BIN=%~dp0adb\adb.exe"
 
-echo [USB] Setting up ADB reverse tunnel...
-adb reverse tcp:3000 tcp:3000
-if errorlevel 1 (
-    echo [USB] No phone detected via ADB yet. You can still use PC Webcam mode by pressing C in booth.
+if defined ADB_BIN (
+    echo Found ADB: %ADB_BIN%
+    "%ADB_BIN%" reverse tcp:3000 tcp:3000
+    if %errorlevel%==0 (
+        echo Phone USB tunnel active on port 3000!
+    ) else (
+        echo WARNING: Phone not detected over USB. Check cable and USB Debugging.
+    )
 ) else (
-    echo [USB] Tunnel active! Open http://localhost:3000/camera on your phone.
+    echo WARNING: ADB not found. Phone USB tunnel skipped.
+    echo You can still press C inside the booth to use the laptop webcam.
 )
-goto start_server
 
-:no_adb
-echo [INFO] adb not found in PATH.
-echo        To use your phone over USB, install Android Platform-Tools and run:
-echo        adb reverse tcp:3000 tcp:3000
-echo        PC Webcam fallback is available immediately inside /booth by pressing C.
-
-:start_server
 echo.
-echo [SERVER] Starting Kiju Booth on http://localhost:3000/booth ...
-start "" "http://localhost:3000/booth"
+echo [3/3] Starting Kiju PhotoBooth server...
+echo Keep this window OPEN while using the booth.
+echo.
+
+start "" /b cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:3000/booth"
 node server.js
 pause

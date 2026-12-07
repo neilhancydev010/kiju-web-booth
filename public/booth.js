@@ -1,4 +1,4 @@
-// Kiju PhotoBooth — Core Engine (100% Preserved WebRTC/Webcam/GIF/Save + 3D Flythrough & 5s->1s Flow)
+// Kiju PhotoBooth — Core Engine v2 (18 Filters, 8 Strip Templates, 5s Preview -> 3s Gap with 1.5s Animated Photo Preview)
 const hiddenVideo = document.getElementById('hiddenVideo');
 const previewCanvas = document.getElementById('previewCanvas');
 const pCtx = previewCanvas.getContext('2d', { willReadFrequently: true });
@@ -13,6 +13,9 @@ const emptyState = document.getElementById('emptyState');
 const camPill = document.getElementById('camPill');
 const camStatus = document.getElementById('camStatus');
 const sourceBtn = document.getElementById('sourceBtn');
+const shotPreviewOverlay = document.getElementById('shotPreviewOverlay');
+const shotPreviewImg = document.getElementById('shotPreviewImg');
+const shotPreviewBadge = document.getElementById('shotPreviewBadge');
 const countdownOverlay = document.getElementById('countdownOverlay');
 const countdownNum = document.getElementById('countdownNum');
 const countdownSub = document.getElementById('countdownSub');
@@ -25,9 +28,8 @@ const shotThumbs = document.getElementById('shotThumbs');
 const progressLabel = document.getElementById('progressLabel');
 const startBtn = document.getElementById('startBtn');
 
-// State
 let fsmState = 'IDLE'; // IDLE | SPLASH | COUNTDOWN | PROCESSING | REVIEW
-let sourceMode = 'phone'; // phone | webcam
+let sourceMode = 'phone';
 let mirror = true;
 let shotCount = 4;
 let filterIndex = 0;
@@ -39,37 +41,40 @@ let ws = null;
 let pc = null;
 let localStream = null;
 
-// Omarchy-style Unicode Half-Block lines for PNG Strip Watermark
-const OMARCHY_STRIP_LINES = [
-  '██╗  ██╗ ██╗      ██╗ ██╗   ██╗',
-  '██║ ██╔╝ ██║      ██║ ██║   ██║',
-  '█████╔╝  ██║      ██║ ██║   ██║',
-  '██╔═██╗  ██║ ██   ██║ ██║   ██║',
-  '██║  ██╗ ██║ ╚█████╔╝ ╚██████╔╝',
-  '╚═╝  ╚═╝ ╚═╝  ╚════╝   ╚═════╝ '
-];
-
-// Filters (unified CSS/Canvas ctx.filter syntax)
+// 18 Live Webcam Toy-Style Filters
 const FILTERS = [
   { name: 'Normal', css: 'none' },
-  { name: 'Noir B&W', css: 'grayscale(100%) contrast(1.22)' },
-  { name: 'Warm 90s', css: 'sepia(0.28) contrast(1.08) saturate(1.25) brightness(1.03)' },
-  { name: 'Soft Pastel', css: 'contrast(0.92) brightness(1.08) saturate(1.15)' },
-  { name: 'Golden Hour', css: 'sepia(0.35) saturate(1.45) brightness(1.04)' },
-  { name: 'Cool Film', css: 'hue-rotate(-14deg) contrast(1.08) saturate(0.92)' },
-  { name: 'High-Key Mono', css: 'grayscale(100%) brightness(1.15) contrast(1.1)' },
-  { name: 'Retro Sepia', css: 'sepia(0.85) contrast(1.05)' }
+  { name: 'Noir B&W', css: 'grayscale(100%) contrast(1.25)' },
+  { name: 'Kodak Gold', css: 'sepia(0.26) saturate(1.42) contrast(1.08) brightness(1.04)' },
+  { name: 'Warm 90s', css: 'sepia(0.32) contrast(1.06) saturate(1.25) brightness(1.02)' },
+  { name: 'Soft Pastel', css: 'contrast(0.9) brightness(1.1) saturate(1.18)' },
+  { name: 'Cyber Violet', css: 'hue-rotate(25deg) saturate(1.55) contrast(1.14)' },
+  { name: 'Neon Cyan', css: 'hue-rotate(-32deg) saturate(1.45) contrast(1.12)' },
+  { name: 'Disposable 35mm', css: 'contrast(1.18) saturate(1.15) sepia(0.18) brightness(0.98)' },
+  { name: 'Golden Hour', css: 'sepia(0.38) saturate(1.55) brightness(1.05)' },
+  { name: 'Cool Film', css: 'hue-rotate(-14deg) contrast(1.08) saturate(0.9)' },
+  { name: 'High-Key Mono', css: 'grayscale(100%) brightness(1.18) contrast(1.12)' },
+  { name: 'Retro Sepia', css: 'sepia(0.85) contrast(1.06)' },
+  { name: 'Dreamy Glow', css: 'brightness(1.12) contrast(0.92) saturate(1.25)' },
+  { name: 'Crimson Pop', css: 'hue-rotate(-18deg) saturate(1.65) contrast(1.15)' },
+  { name: 'Vintage Fade', css: 'contrast(0.86) brightness(1.08) sepia(0.24) saturate(0.85)' },
+  { name: 'Emerald Tint', css: 'hue-rotate(48deg) saturate(1.2) contrast(1.08)' },
+  { name: 'Midnight Blue', css: 'hue-rotate(-45deg) brightness(0.92) contrast(1.22) saturate(1.15)' },
+  { name: 'Pop Contrast', css: 'contrast(1.35) saturate(1.35)' }
 ];
 
-// Built-in Strip Templates (+ custom PNGs loaded from /api/overlays)
+// 8 Built-In Strip Templates (+ custom PNGs from /api/overlays)
 const TEMPLATES = [
   { id: 'classic-white', name: 'Classic White Strip', bg: '#F5F3FF', ink: '#140E28', accent: '#6C3CE9', layout: 'vertical' },
   { id: 'obsidian-violet', name: 'Obsidian Violet', bg: '#0D0A1A', ink: '#F5F3FF', accent: '#9B6BFF', layout: 'vertical' },
-  { id: 'electric-night', name: 'Electric Plum', bg: '#160F2E', ink: '#FFFFFF', accent: '#C4B5FD', layout: 'vertical' },
+  { id: 'film-roll', name: '35mm Film Roll', bg: '#111114', ink: '#F5F3FF', accent: '#F59E0B', layout: 'film' },
+  { id: 'polaroid-cream', name: 'Polaroid Cream', bg: '#F7F2E8', ink: '#231F20', accent: '#9B6BFF', layout: 'vertical' },
+  { id: 'lavender-editorial', name: 'Lavender Editorial', bg: '#EDE9FE', ink: '#1E1B4B', accent: '#6C3CE9', layout: 'vertical' },
+  { id: 'electric-plum', name: 'Electric Plum', bg: '#1A0E36', ink: '#FFFFFF', accent: '#C4B5FD', layout: 'vertical' },
+  { id: 'rose-blush', name: 'Soft Blush Frame', bg: '#FDF2F8', ink: '#3B0764', accent: '#DB2777', layout: 'vertical' },
   { id: 'grid-cut', name: '2x2 Grid Cut', bg: '#F5F3FF', ink: '#140E28', accent: '#6C3CE9', layout: 'grid' }
 ];
 
-// Offline Web Audio API shutter + beep synthesizer
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 function playBeep(freq = 660, dur = 0.09) {
   try {
@@ -87,7 +92,6 @@ function playBeep(freq = 660, dur = 0.09) {
   } catch {}
 }
 
-// Keyboard liquid glow helper
 function flashKeyboardGlow(el) {
   if (!el) return;
   el.style.setProperty('--mx', '50%');
@@ -97,7 +101,6 @@ function flashKeyboardGlow(el) {
   el._glowTimer = setTimeout(() => el.classList.remove('keyboard-glow'), 420);
 }
 
-// Load custom PNG overlays from server (plug-and-play strip templates)
 async function loadCustomOverlays() {
   try {
     const res = await fetch('/api/overlays');
@@ -119,7 +122,6 @@ async function loadCustomOverlays() {
   } catch {}
 }
 
-// UI Updaters
 function updateSelectorsUI() {
   document.getElementById('filterName').textContent = FILTERS[filterIndex].name;
   document.getElementById('filterIdx').textContent = `${filterIndex + 1} / ${FILTERS.length}`;
@@ -176,7 +178,6 @@ function setCameraUI(live, text) {
   emptyState.classList.toggle('hidden', live);
 }
 
-// Center-crop helper (object-fit: cover math — fixes portrait/landscape stretching)
 function drawCroppedVideo(ctx, video, destW, destH, applyMirror, filterCss) {
   const vw = video.videoWidth || 1280;
   const vh = video.videoHeight || 720;
@@ -202,7 +203,6 @@ function drawCroppedVideo(ctx, video, destW, destH, applyMirror, filterCss) {
   ctx.restore();
 }
 
-// Live preview render loop
 function renderLoop() {
   if (cameraReady && hiddenVideo.readyState >= 2) {
     drawCroppedVideo(pCtx, hiddenVideo, previewCanvas.width, previewCanvas.height, mirror, FILTERS[filterIndex].css);
@@ -210,7 +210,6 @@ function renderLoop() {
   requestAnimationFrame(renderLoop);
 }
 
-// Camera Source 1: Phone USB via WebRTC (Unchanged working protocol)
 function connectPhoneWS() {
   if (ws) ws.close();
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -258,7 +257,6 @@ function connectPhoneWS() {
   };
 }
 
-// Camera Source 2: Local PC Webcam Fallback
 async function startLocalWebcam() {
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
@@ -268,7 +266,7 @@ async function startLocalWebcam() {
     hiddenVideo.srcObject = localStream;
     await hiddenVideo.play();
     setCameraUI(true, 'PC Webcam Live');
-  } catch (err) {
+  } catch {
     setCameraUI(false, 'Webcam Error');
   }
 }
@@ -282,11 +280,8 @@ async function toggleCameraSource() {
   sourceBtn.querySelector('span').textContent = sourceMode === 'phone' ? 'Source: Phone USB (C)' : 'Source: PC Webcam (C)';
   setCameraUI(false, 'Switching...');
 
-  if (sourceMode === 'webcam') {
-    await startLocalWebcam();
-  } else {
-    connectPhoneWS();
-  }
+  if (sourceMode === 'webcam') await startLocalWebcam();
+  else connectPhoneWS();
 }
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -294,7 +289,6 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 function showCountdownTick(text, sub) {
   countdownSub.textContent = sub;
   countdownNum.textContent = text;
-  // Retrigger pop animation
   countdownNum.style.animation = 'none';
   void countdownNum.offsetWidth;
   countdownNum.style.animation = 'countPop 0.85s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -308,8 +302,20 @@ function triggerStageFlythrough() {
   if (window.KijuFluid) window.KijuFluid.pulse(1.35, true);
 }
 
-// Capture Session Flow:
-// Space -> Omarchy KIJU PHOTOBOOTH Splash -> 3D Page Flythrough -> 5s Live Preview -> Rapid Shutter (1s delay each) -> 3D Review
+// Show just-clicked photo with animated scale-in + fade-out for exactly 1.5 seconds
+async function showJustClickedPreview(dataUrl, shotNum, total) {
+  shotPreviewImg.src = dataUrl;
+  shotPreviewBadge.textContent = `SHOT ${shotNum} / ${total}`;
+  shotPreviewOverlay.classList.remove('show');
+  void shotPreviewOverlay.offsetWidth;
+  shotPreviewOverlay.classList.add('show');
+  await sleep(1500);
+  shotPreviewOverlay.classList.remove('show');
+}
+
+// Capture Flow:
+// Space -> Aesthetic KIJU Splash -> 3D Flythrough -> 5s Live Preview ->
+// Shutter Click -> 3.0s Exact Gap (1.5s Animated Photo Preview + 1.5s Pose Ready) -> Next Click -> 3D Review
 async function startSession() {
   if (fsmState === 'REVIEW') { resetSession(); return; }
   if (fsmState !== 'IDLE' || !cameraReady) return;
@@ -319,43 +325,41 @@ async function startSession() {
   capturedCanvases = [];
   renderThumbSlots();
 
-  // 1. Fly current booth out & reveal Omarchy-style KIJU PHOTOBOOTH splash
+  // 1. Aesthetic Splash Screen
   if (window.KijuFluid) window.KijuFluid.pulse(1.6, true);
   appShell.classList.add('fly-out');
   await sleep(220);
   splashScreen.classList.add('visible');
   playBeep(440, 0.12);
-  await sleep(1650);
+  await sleep(1500);
 
-  // 2. 3D Page Flythrough from Splash straight into the live camera preview
+  // 2. 3D Page Flythrough into Live Viewfinder
   splashScreen.classList.add('fly-through');
   if (window.KijuFluid) window.KijuFluid.pulse(1.8, true);
 
   appShell.classList.remove('fly-out');
   appShell.classList.add('fly-in-start');
-  void appShell.offsetWidth; // Force reflow
+  void appShell.offsetWidth;
   appShell.classList.remove('fly-in-start');
 
   await sleep(620);
   splashScreen.classList.remove('visible', 'fly-through');
 
-  // 3. 5-Second Live Preview Countdown before shutters begin
+  // 3. 5-Second Live Preview Countdown
   fsmState = 'COUNTDOWN';
   for (let sec = 5; sec >= 1; sec--) {
-    showCountdownTick(sec, 'LIVE PREVIEW — GET READY');
+    showCountdownTick(sec, 'LIVE PREVIEW — STRIKE A POSE');
     playBeep(520, 0.08);
     await sleep(1000);
   }
   countdownOverlay.classList.remove('active');
 
-  // 4. Rapid Clicks with 1-Second Delay Between Each Shot + 3D Flythrough Pulse
+  // 4. Shutter Sequence: Exact 3.0s Gap Between Clicks (1.5s Animated Photo Preview + 1.5s Next Pose)
   for (let i = 0; i < shotCount; i++) {
-    // Shutter flash + crisp audio + fluid surge
     playBeep(1020, 0.11);
     flashOverlay.classList.add('flash');
     setTimeout(() => flashOverlay.classList.remove('flash'), 75);
 
-    // Capture crisp 4:3 frame with exact active filter
     const shot = document.createElement('canvas');
     shot.width = 960;
     shot.height = 720;
@@ -364,15 +368,26 @@ async function startSession() {
     capturedCanvases.push(shot);
     renderThumbSlots();
 
+    const previewUrl = shot.toDataURL('image/jpeg', 0.85);
+    if (window.KijuFluid) window.KijuFluid.pulse(1.35, true);
+
     if (i < shotCount - 1) {
+      // First 1.5s: animated fading preview of just-clicked photo
+      await showJustClickedPreview(previewUrl, i + 1, shotCount);
+
+      // Remaining 1.5s: 3D flythrough pulse + pose cue -> total gap = exactly 3.0s
       triggerStageFlythrough();
-      showCountdownTick(`${i + 1}/${shotCount}`, 'NEXT SHOT IN 1s');
-      await sleep(1000);
+      showCountdownTick('1', `GET READY — SHOT ${i + 2} OF ${shotCount}`);
+      playBeep(620, 0.07);
+      await sleep(1500);
       countdownOverlay.classList.remove('active');
+    } else {
+      // Final shot also gets its 1.5s animated preview before developing
+      await showJustClickedPreview(previewUrl, i + 1, shotCount);
     }
   }
 
-  // 5. Processing & 3D Fly-In to Review Screen
+  // 5. Processing & Review
   fsmState = 'PROCESSING';
   showCountdownTick('...', 'DEVELOPING STRIP & GIF');
 
@@ -389,7 +404,6 @@ async function startSession() {
   startBtn.disabled = false;
   startBtn.querySelector('span').textContent = 'New Session (Space)';
 
-  // Silent save to PC disk
   saveStatus.textContent = 'Saving to PC...';
   try {
     const res = await fetch('/api/save', {
@@ -408,13 +422,13 @@ async function startSession() {
   }
 }
 
-// Strip Compositor with Omarchy-Style KIJU PHOTOBOOTH Text Watermark
+// Strip Compositor (Supports Vertical, 2x2 Grid, 35mm Film Roll Sprockets & Custom PNG Overlays)
 function buildStrip(shots, tpl) {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
-  const pad = 36;
+  const pad = tpl.layout === 'film' ? 56 : 36;
   const gap = 24;
-  const footerH = 152;
+  const footerH = 128;
 
   if (tpl.layout === 'grid' && shots.length === 4) {
     const cellW = 540, cellH = 405;
@@ -434,33 +448,41 @@ function buildStrip(shots, tpl) {
     ctx.fillStyle = tpl.bg;
     ctx.fillRect(0, 0, c.width, c.height);
 
+    // 35mm Film Roll sprocket holes
+    if (tpl.layout === 'film') {
+      ctx.fillStyle = '#F5F3FF';
+      ctx.globalAlpha = 0.22;
+      for (let y = 26; y < c.height - 26; y += 44) {
+        ctx.fillRect(14, y, 22, 16);
+        ctx.fillRect(c.width - 36, y, 22, 16);
+      }
+      ctx.globalAlpha = 1;
+    }
+
     shots.forEach((s, i) => {
       ctx.drawImage(s, pad, pad + i * (cellH + gap), cellW, cellH);
     });
   }
 
-  // Optional custom PNG strip template overlay (dropped into public/overlays/)
   if (tpl.overlayImg && tpl.overlayImg.complete) {
     ctx.drawImage(tpl.overlayImg, 0, 0, c.width, c.height);
   }
 
-  // Omarchy-Style KIJU PHOTOBOOTH Watermark (No Logo Icon — Pure Typography)
-  const footerTop = c.height - footerH + 22;
-  ctx.fillStyle = tpl.ink;
+  // Clean Editorial KIJU PHOTOBOOTH Watermark
+  const footerCenterY = c.height - footerH / 2;
   ctx.textAlign = 'center';
-  ctx.font = '700 11px "JetBrains Mono", Consolas, monospace';
-  OMARCHY_STRIP_LINES.forEach((line, idx) => {
-    ctx.fillText(line, c.width / 2, footerTop + idx * 12);
-  });
+  ctx.fillStyle = tpl.ink;
+  ctx.font = '900 32px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+  ctx.fillText('K I J U', c.width / 2, footerCenterY - 8);
 
   ctx.fillStyle = tpl.accent || tpl.ink;
-  ctx.font = '700 14px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText('P H O T O B O O T H', c.width / 2, footerTop + 92);
+  ctx.font = '700 13px "JetBrains Mono", Consolas, monospace';
+  ctx.fillText('P H O T O B O O T H', c.width / 2, footerCenterY + 18);
 
   ctx.fillStyle = tpl.ink;
-  ctx.globalAlpha = 0.55;
-  ctx.font = '500 12px "JetBrains Mono", Consolas, monospace';
-  ctx.fillText(new Date().toLocaleDateString(), c.width / 2, footerTop + 114);
+  ctx.globalAlpha = 0.5;
+  ctx.font = '500 11px "JetBrains Mono", Consolas, monospace';
+  ctx.fillText(new Date().toLocaleDateString(), c.width / 2, footerCenterY + 40);
   ctx.globalAlpha = 1;
 
   return c.toDataURL('image/png');
@@ -481,11 +503,8 @@ function buildGifInWorker(shots) {
     const worker = new Worker('/gif-worker.js');
     worker.onmessage = (e) => {
       worker.terminate();
-      if (e.data.ok) {
-        resolve(new Blob([e.data.buffer], { type: 'image/gif' }));
-      } else {
-        reject(new Error(e.data.error));
-      }
+      if (e.data.ok) resolve(new Blob([e.data.buffer], { type: 'image/gif' }));
+      else reject(new Error(e.data.error));
     };
     worker.postMessage({ frames: frameBuffers, width: gifW, height: gifH, delayCs: 50 }, frameBuffers);
   });
@@ -509,20 +528,10 @@ function resetSession() {
   renderThumbSlots();
 }
 
-// Strict Keyboard-First Kiosk Controls
 window.addEventListener('keydown', (e) => {
-  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
-    e.preventDefault();
-  }
-
-  if (e.code === 'Space') {
-    startSession();
-    return;
-  }
-  if (e.key === 'r' || e.key === 'R' || e.code === 'Escape') {
-    resetSession();
-    return;
-  }
+  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Space') { startSession(); return; }
+  if (e.key === 'r' || e.key === 'R' || e.code === 'Escape') { resetSession(); return; }
   if (fsmState !== 'IDLE') return;
 
   if (e.key === '3') setShotCount(3);
@@ -536,7 +545,6 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'c' || e.key === 'C') { toggleCameraSource(); }
 });
 
-// Boot
 updateSelectorsUI();
 loadCustomOverlays();
 connectPhoneWS();
